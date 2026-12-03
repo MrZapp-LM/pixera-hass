@@ -14,7 +14,7 @@
  * show_controls: true   # optional, default true
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 export function framesToTimecode(frames, fps) {
   const base = Math.max(1, Math.round(fps || 25));

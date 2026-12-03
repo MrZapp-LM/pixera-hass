@@ -56,6 +56,10 @@
         "blend_duration": {
           "name": "Blend duration",
           "description": "Optional blend time in seconds."
+        },
+        "play": {
+          "name": "Start playback",
+          "description": "Also set the timeline to play after applying the cue."
         }
       }
     }
@@ -70,6 +74,24 @@
       },
       "next_cue": {
         "name": "{timeline} next cue"
+      }
+    },
+    "button": {
+      "cue": {
+        "name": "{timeline} cue {cue}"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "cue_buttons_play": "Cue buttons start playback"
+        },
+        "data_description": {
+          "cue_buttons_play": "When on, pressing a cue button also sets the timeline to play. When off, the cue's own setting in Pixera decides."
+        }
       }
     }
   }

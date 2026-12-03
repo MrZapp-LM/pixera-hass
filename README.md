@@ -101,9 +101,22 @@ Manual install: copy `custom_components/pixera` into `/config/custom_components/
 
 In Pixera under **Settings → API**, there must be an API port of type **JSON/TCP** (default port 1400) or **JSON/TCP (dl)**. Choose the same type in the integration's setup dialog.
 
+## Cue buttons
+
+Every cue gets a button entity, e.g. `button.pixera_192_168_10_11_timeline_1_cue_1`. Pressing it applies (jumps to) the cue. New cues get a button automatically; a button whose cue was deleted becomes unavailable. Attributes: `timeline`, `cue_number`, `cue_name`, `timecode`.
+
+Whether a button also starts playback is set under **Settings → Devices & services → Pixera → Configure → Cue buttons start playback** (default off: the cue's own setting in Pixera decides).
+
+```yaml
+type: button
+entity: button.pixera_192_168_10_11_timeline_1_cue_1
+tap_action:
+  action: toggle
+```
+
 ## Action: `pixera.apply_cue`
 
-Jumps to and executes a cue, by name or by number.
+Jumps to and executes a cue, by name or by number. With `play: true` the timeline is set to play afterwards.
 
 ```yaml
 action: pixera.apply_cue
@@ -112,6 +125,7 @@ target:
 data:
   cue: "Intro"          # or: cue_number: "2.1"
   blend_duration: 2     # optional, seconds
+  play: true            # optional, start playback after the cue
 ```
 
 ## Dashboard example

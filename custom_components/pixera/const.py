@@ -30,3 +30,7 @@ SERVICE_APPLY_CUE = "apply_cue"
 ATTR_CUE = "cue"
 ATTR_CUE_NUMBER = "cue_number"
 ATTR_BLEND_DURATION = "blend_duration"
+ATTR_PLAY = "play"
+
+# Option: cue buttons also set the timeline to play.
+CONF_BUTTON_PLAY = "cue_buttons_play"

@@ -56,6 +56,10 @@
         "blend_duration": {
           "name": "Überblendzeit",
           "description": "Optionale Überblendzeit in Sekunden."
+        },
+        "play": {
+          "name": "Wiedergabe starten",
+          "description": "Die Timeline nach dem Ausführen der Cue zusätzlich auf Play setzen."
         }
       }
     }
@@ -70,6 +74,24 @@
       },
       "next_cue": {
         "name": "{timeline} Nächste Cue"
+      }
+    },
+    "button": {
+      "cue": {
+        "name": "{timeline} Cue {cue}"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Optionen",
+        "data": {
+          "cue_buttons_play": "Cue-Buttons starten die Wiedergabe"
+        },
+        "data_description": {
+          "cue_buttons_play": "Wenn an, setzt ein Cue-Button die Timeline zusätzlich auf Play. Wenn aus, entscheidet die Einstellung der Cue in Pixera."
+        }
       }
     }
   }

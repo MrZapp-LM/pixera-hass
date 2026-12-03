@@ -35,7 +35,7 @@ async def test_live_setup(hass: HomeAssistant) -> None:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    states = [s for s in hass.states.async_all(["media_player", "sensor"])]
+    states = [s for s in hass.states.async_all(["media_player", "sensor", "button"])]
     assert states, "no timelines found"
     for state in states:
         print(state.entity_id, state.state, dict(state.attributes))
