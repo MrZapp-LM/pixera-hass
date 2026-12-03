@@ -163,6 +163,7 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
             return None
         return {
             "fps": timeline.fps,
+            "live_feedback": self.coordinator.push_connected,
             "current_frame": timeline.frames,
             "cues": [
                 {"number": cue.number, "name": cue.name} for cue in timeline.cues

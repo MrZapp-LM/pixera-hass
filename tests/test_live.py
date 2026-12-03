@@ -103,3 +103,83 @@ async def test_live_transport(hass: HomeAssistant) -> None:
             await call(restore[start_state])
         await call("media_seek", seek_position=start_pos)
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.skipif(
+    not (HOST and os.environ.get("PIXERA_LIVE_CONTROL") == "1"),
+    reason="set PIXERA_LIVE_HOST and PIXERA_LIVE_CONTROL=1 to send commands",
+)
+async def test_live_feedback(hass: HomeAssistant, monkeypatch) -> None:
+    """Changes made outside Home Assistant arrive as pushed events.
+
+    Plays and pauses the first timeline over a separate connection, then
+    restores it. This moves the real show: only run it when that is safe.
+    """
+    import asyncio
+    from collections import Counter
+
+    from custom_components.pixera.api import PixeraClient
+    from custom_components.pixera.coordinator import PixeraCoordinator
+
+    seen: Counter[str] = Counter()
+    polls = Counter()
+    original_event = PixeraCoordinator._on_event
+    original_update = PixeraCoordinator._async_update_data
+
+    def counting(self, name, entries):
+        seen[name] += 1
+        original_event(self, name, entries)
+
+    async def counting_update(self):
+        polls["poll"] += 1
+        return await original_update(self)
+
+    monkeypatch.setattr(PixeraCoordinator, "_on_event", counting)
+    monkeypatch.setattr(PixeraCoordinator, "_async_update_data", counting_update)
+
+    pytest_socket.enable_socket()
+    pytest_socket.socket_allow_hosts([HOST, "127.0.0.1"], allow_unix_socket=True)
+    port = int(os.environ.get("PIXERA_LIVE_PORT", 1400))
+    mode = os.environ.get("PIXERA_LIVE_MODE", "tcp")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: HOST, CONF_PORT: port, CONF_MODE: mode},
+        title=f"Pixera {HOST}",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    for _ in range(50):
+        if coordinator.push_connected:
+            break
+        await asyncio.sleep(0.1)
+    assert coordinator.push_connected
+
+    entity_id = hass.states.async_entity_ids("media_player")[0]
+    timeline = next(iter(coordinator.data.values()))
+    start_transport, start_frames = timeline.transport, timeline.frames
+    other = PixeraClient(HOST, port, mode)
+    await asyncio.sleep(0.5)
+    polls.clear()
+    try:
+        await other.set_transport_mode(timeline.handle, 1)
+        await asyncio.sleep(0.5)
+        print("after external play:", hass.states.get(entity_id).state)
+        assert hass.states.get(entity_id).state == "playing"
+        await asyncio.sleep(1)
+        await other.set_transport_mode(timeline.handle, 2)
+        await asyncio.sleep(0.5)
+        state = hass.states.get(entity_id)
+        print("after external pause:", state.state, state.attributes["media_position"])
+        assert state.state == "paused"
+    finally:
+        await other.set_transport_mode(timeline.handle, start_transport)
+        await other.set_current_time(timeline.handle, start_frames)
+        print("restored:", await other.get_transport_mode(timeline.handle),
+              await other.get_current_time(timeline.handle))
+        await other.close()
+        print("events:", dict(seen), "polls during test:", polls["poll"])
+        await hass.config_entries.async_unload(entry.entry_id)
+    assert seen["timelineTransport"] >= 2
+    assert seen["timelinePositions"] < 10, "position flood was not unsubscribed"

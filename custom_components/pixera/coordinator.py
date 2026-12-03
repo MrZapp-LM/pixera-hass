@@ -4,16 +4,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import timedelta
+import asyncio
 import logging
 import time
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import PixeraClient, PixeraError
-from .const import DOMAIN, STATE_INTERVAL_SECONDS, STRUCTURE_INTERVAL_SECONDS
+from .api import PixeraClient, PixeraError, PixeraMonitor
+from .const import (
+    DOMAIN,
+    MONITOR_RETRY_SECONDS,
+    PUSH_POLL_INTERVAL_SECONDS,
+    STATE_INTERVAL_SECONDS,
+    STRUCTURE_INTERVAL_SECONDS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,7 +59,11 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
     config_entry: PixeraConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: PixeraConfigEntry, client: PixeraClient
+        self,
+        hass: HomeAssistant,
+        entry: PixeraConfigEntry,
+        client: PixeraClient,
+        monitor: PixeraMonitor | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -61,6 +73,9 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
             update_interval=timedelta(seconds=STATE_INTERVAL_SECONDS),
         )
         self.client = client
+        self.monitor = monitor
+        self.push_connected = False
+        self._refreshing: set[int] = set()
         self.api_revision: int | None = None
         self._structure: dict[str, PixeraTimeline] = {}
         self._structure_read = 0.0
@@ -111,3 +126,93 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
             self.request_structure_refresh()
             raise UpdateFailed(str(err)) from err
         return dict(self._structure)
+
+    # ----- live feedback ----------------------------------------------------
+
+    def start_monitor(self) -> None:
+        """Start listening for Pixera's pushed events in the background."""
+        if self.monitor is not None:
+            self.config_entry.async_create_background_task(
+                self.hass, self._monitor_loop(), f"{DOMAIN} monitor"
+            )
+
+    async def _monitor_loop(self) -> None:
+        assert self.monitor is not None
+        try:
+            while True:
+                try:
+                    await self.monitor.run(self._on_event, self._on_push_connected)
+                except PixeraError as err:
+                    _LOGGER.debug("Pixera live feedback lost: %s", err)
+                self._set_push_connected(False)
+                await asyncio.sleep(MONITOR_RETRY_SECONDS)
+        finally:
+            await self.monitor.close()
+
+    def _on_push_connected(self) -> None:
+        self._set_push_connected(True)
+        # Catch up on anything that changed while we were not listening.
+        self.hass.async_create_task(self.async_refresh())
+
+    def _set_push_connected(self, connected: bool) -> None:
+        if connected == self.push_connected:
+            return
+        self.push_connected = connected
+        _LOGGER.info(
+            "Pixera live feedback %s", "connected" if connected else "lost, polling"
+        )
+        self.update_interval = timedelta(
+            seconds=PUSH_POLL_INTERVAL_SECONDS if connected else STATE_INTERVAL_SECONDS
+        )
+
+    def _timeline_by_handle(self, handle: Any) -> PixeraTimeline | None:
+        for timeline in self._structure.values():
+            if timeline.handle == handle:
+                return timeline
+        return None
+
+    def _on_event(self, name: str, entries: list[dict[str, Any]]) -> None:
+        if self.data is None:
+            return
+        changed = False
+        for entry in entries:
+            timeline = self._timeline_by_handle(entry.get("handle"))
+            if timeline is None:
+                if name.startswith("timeline"):
+                    self.request_structure_refresh()  # a timeline we do not know yet
+                continue
+            value = entry.get("value")
+            if name == "timelineTransport" and value is not None:
+                timeline.transport = int(value)
+                timeline.updated_at = dt_util.utcnow()
+                changed = True
+                # The position at which it paused/stopped matters for the UI.
+                self._schedule_position_read(timeline)
+            elif name == "timelinePositions" and value is not None:
+                # Only if unsubscribing was not honoured: keep data, no UI write.
+                timeline.frames = int(value)
+                timeline.updated_at = dt_util.utcnow()
+            elif name == "timelinePositionChangedManually":
+                self._schedule_position_read(timeline)
+        if changed:
+            self.async_set_updated_data(dict(self._structure))
+        elif not name.startswith("timeline"):
+            _LOGGER.debug("Pixera event %s: %s", name, entries)
+
+    def _schedule_position_read(self, timeline: PixeraTimeline) -> None:
+        if timeline.handle in self._refreshing:
+            return
+        self._refreshing.add(timeline.handle)
+        self.hass.async_create_task(self._read_position(timeline))
+
+    async def _read_position(self, timeline: PixeraTimeline) -> None:
+        try:
+            timeline.transport = await self.client.get_transport_mode(timeline.handle)
+            timeline.frames = await self.client.get_current_time(timeline.handle)
+            timeline.updated_at = dt_util.utcnow()
+        except PixeraError as err:
+            _LOGGER.debug("Could not read Pixera position: %s", err)
+            return
+        finally:
+            self._refreshing.discard(timeline.handle)
+        self.async_set_updated_data(dict(self._structure))

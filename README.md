@@ -13,7 +13,13 @@ Every Pixera timeline becomes a `media_player` entity:
 | State                   | playing / paused / idle (stopped)        |
 | Position                | Current timeline time                    |
 
-Extra attributes: `fps`, `current_frame`, `cues`.
+Extra attributes: `fps`, `current_frame`, `cues`, `live_feedback`.
+
+## Live feedback
+
+The integration opens a second connection to Pixera and subscribes to its monitoring events. Play, pause, stop and manual jumps show up in Home Assistant immediately, also when they are triggered in Pixera itself or by another controller. The per-frame position events are unsubscribed; Home Assistant extrapolates the position while a timeline plays.
+
+While live feedback is connected, Pixera is polled only every 10 seconds as a safety net. If the connection drops, the integration falls back to polling every second and reconnects every 5 seconds. The `live_feedback` attribute shows which mode is active.
 
 ## Installation (HACS)
 
@@ -49,7 +55,8 @@ entity: media_player.pixera_192_168_10_11_timeline_1
 
 ## Notes
 
-- State is polled every second; the timeline and cue lists are re-read every 30 seconds. New timelines show up as new entities automatically.
+- The timeline and cue lists are re-read every 30 seconds. New timelines show up as new entities automatically.
+- Seeking a stopped timeline pauses it first, because Pixera ignores position changes while stopped.
 - Entities are identified by timeline name. Renaming a timeline in Pixera creates a new entity.
 
 ## Development
@@ -58,6 +65,14 @@ entity: media_player.pixera_192_168_10_11_timeline_1
 pip install pytest-homeassistant-custom-component
 pytest
 ```
+
+Live tests against a real Pixera (read-only):
+
+```bash
+PIXERA_LIVE_HOST=192.168.10.11 pytest tests/test_live.py -s
+```
+
+Add `PIXERA_LIVE_CONTROL=1` to also run the tests that play, pause and seek the first timeline (they restore it afterwards). Only do this when moving the show is safe.
 
 ## License
 

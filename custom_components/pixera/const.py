@@ -14,6 +14,10 @@ DEFAULT_MODE = MODE_TCP
 
 # How often transport state and position are polled.
 STATE_INTERVAL_SECONDS = 1
+# Polling interval while live feedback (pushed events) is connected.
+PUSH_POLL_INTERVAL_SECONDS = 10
+# Wait before reconnecting the live feedback connection.
+MONITOR_RETRY_SECONDS = 5
 # How often the timeline and cue lists are re-read.
 STRUCTURE_INTERVAL_SECONDS = 30
 

@@ -111,3 +111,38 @@ async def test_not_ready_when_unreachable(hass: HomeAssistant, fake_pixera) -> N
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is config_entries.ConfigEntryState.SETUP_RETRY
+
+
+async def test_live_feedback(hass: HomeAssistant, fake_pixera) -> None:
+    """A pushed transport event updates the entity without polling."""
+    from datetime import timedelta
+
+    from custom_components.pixera.const import PUSH_POLL_INTERVAL_SECONDS
+
+    from .conftest import FakeMonitor
+
+    entry = await _setup(hass)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.push_connected
+    assert coordinator.update_interval == timedelta(seconds=PUSH_POLL_INTERVAL_SECONDS)
+    assert hass.states.get(ENTITY).attributes["live_feedback"] is True
+
+    client = fake_pixera.instances[-1]
+    client.transport[100] = 1  # what Pixera will report on the follow-up read
+    FakeMonitor.instances[-1].emit(
+        "timelineTransport", [{"handle": 100, "value": 1.0}]
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY).state == MediaPlayerState.PLAYING
+
+    client.frames[100] = 1000
+    FakeMonitor.instances[-1].emit(
+        "timelinePositionChangedManually", [{"handle": 100, "value": 1000.0}]
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY).attributes[ATTR_MEDIA_POSITION] == 20.0
+
+    # Unknown timeline handle: triggers a structure re-read, no crash.
+    FakeMonitor.instances[-1].emit("timelineTransport", [{"handle": 999, "value": 1.0}])
+    await hass.async_block_till_done()

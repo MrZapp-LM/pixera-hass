@@ -81,6 +81,85 @@ class FrameDecoder:
         return out
 
 
+class PixeraMonitor:
+    """Second connection that receives Pixera's pushed monitoring events.
+
+    Events look like::
+
+        {"type": "monEvent", "name": "timelineTransport",
+         "entries": [{"handle": 8045443924430393, "value": 1.0}], ...}
+
+    ``run()`` connects, enables push mode and calls ``on_event(name, entries)``
+    for every event until the connection drops; then it raises
+    ``PixeraConnectionError``. The caller decides when to reconnect.
+    """
+
+    # Per-frame subjects: Home Assistant extrapolates the position itself.
+    UNSUBSCRIBE = ("timelinePositions", "timelineCountdowns")
+
+    def __init__(self, host: str, port: int, mode: str = MODE_TCP, timeout: float = 5.0) -> None:
+        self.host = host
+        self.port = port
+        self.mode = mode
+        self.timeout = timeout
+        self._writer: asyncio.StreamWriter | None = None
+
+    async def close(self) -> None:
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    async def run(self, on_event, on_connected=None) -> None:
+        try:
+            reader, self._writer = await asyncio.wait_for(
+                asyncio.open_connection(self.host, self.port), self.timeout
+            )
+        except (OSError, TimeoutError) as err:
+            raise PixeraConnectionError(
+                f"Cannot reach Pixera at {self.host}:{self.port}: {err}"
+            ) from err
+        decoder = FrameDecoder()
+        setup: list[tuple[str, dict[str, Any]]] = []
+        if self.mode == MODE_DL:
+            # Without this, events on a dl port arrive without the 0xPX delimiter.
+            setup.append(("Pixera.Utility.setMonitoringHasDelimiter", {"hasDelimiter": True}))
+        setup.append(("Pixera.Utility.setMonitoringEventMode", {"mode": "all"}))
+        setup += [
+            ("Pixera.Utility.unsubscribeMonitoringSubject", {"subject": s})
+            for s in self.UNSUBSCRIBE
+        ]
+        try:
+            for msg_id, (method, params) in enumerate(setup, start=1):
+                self._writer.write(
+                    encode_message(
+                        {"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params},
+                        self.mode,
+                    )
+                )
+            await self._writer.drain()
+            if on_connected is not None:
+                on_connected()
+            while True:
+                chunk = await reader.read(65536)
+                if not chunk:
+                    raise PixeraConnectionError("Pixera closed the monitoring connection")
+                for text in decoder.push(chunk):
+                    try:
+                        msg = json.loads(text)
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict) and msg.get("type") == "monEvent":
+                        on_event(str(msg.get("name", "")), msg.get("entries") or [])
+        except OSError as err:
+            raise PixeraConnectionError(f"Monitoring connection failed: {err}") from err
+        finally:
+            await self.close()
+
+
 class PixeraClient:
     """Keeps one TCP connection to Pixera and serialises calls over it."""
 

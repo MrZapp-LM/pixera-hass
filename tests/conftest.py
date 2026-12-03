@@ -87,11 +87,37 @@ class FakePixera:
         self.calls.append(("apply_name", timeline, name, blend_duration))
 
 
+class FakeMonitor:
+    """Stands in for PixeraMonitor; tests push events through emit()."""
+
+    instances: list["FakeMonitor"] = []
+
+    def __init__(self, host, port, mode="tcp", timeout=5.0):
+        self.on_event = None
+        FakeMonitor.instances.append(self)
+
+    async def run(self, on_event, on_connected=None):
+        import asyncio
+
+        self.on_event = on_event
+        if on_connected:
+            on_connected()
+        await asyncio.Event().wait()  # until cancelled on unload
+
+    async def close(self):
+        pass
+
+    def emit(self, name, entries):
+        self.on_event(name, entries)
+
+
 @pytest.fixture
 def fake_pixera():
     FakePixera.instances = []
     FakePixera.reachable = True
+    FakeMonitor.instances = []
     with (
+        patch("custom_components.pixera.PixeraMonitor", FakeMonitor),
         patch("custom_components.pixera.PixeraClient", FakePixera),
         patch("custom_components.pixera.config_flow.PixeraClient", FakePixera),
     ):
