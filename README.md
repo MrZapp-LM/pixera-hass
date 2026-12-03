@@ -58,3 +58,7 @@ entity: media_player.pixera_192_168_10_11_timeline_1
 pip install pytest-homeassistant-custom-component
 pytest
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
