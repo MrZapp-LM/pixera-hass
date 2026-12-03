@@ -54,6 +54,9 @@ class FakePixera:
     async def get_cue_number(self, cue):
         return {201: "1", 202: "2.1"}[cue]
 
+    async def get_cue_time(self, cue):
+        return {201: 250.0, 202: 1000.0}[cue]  # 5 s and 20 s at 50 fps
+
     async def get_fps(self, timeline):
         return 50.0
 

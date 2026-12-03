@@ -146,3 +146,65 @@ async def test_live_feedback(hass: HomeAssistant, fake_pixera) -> None:
     # Unknown timeline handle: triggers a structure re-read, no crash.
     FakeMonitor.instances[-1].emit("timelineTransport", [{"handle": 999, "value": 1.0}])
     await hass.async_block_till_done()
+
+
+TIMECODE = "sensor.pixera_192_168_10_11_timeline_1_timecode"
+COUNTDOWN = "sensor.pixera_192_168_10_11_timeline_1_countdown_to_next_cue"
+CUES = "sensor.pixera_192_168_10_11_timeline_1_cues"
+
+
+async def test_sensors(hass: HomeAssistant, fake_pixera, freezer) -> None:
+    """Timecode, countdown and cue list; timecode runs while playing."""
+    from datetime import timedelta
+
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    await _setup(hass)
+    # Paused at frame 500 = 10 s; cues at 5 s (Intro) and 20 s (Finale).
+    assert hass.states.get(TIMECODE).state == "00:00:10:00"
+    assert hass.states.get(TIMECODE).attributes["frame"] == 500
+
+    countdown = hass.states.get(COUNTDOWN)
+    assert float(countdown.state) == 10.0
+    assert countdown.attributes["timecode"] == "00:00:10:00"
+    assert countdown.attributes["next_cue_name"] == "Finale"
+    assert countdown.attributes["next_cue_number"] == "2.1"
+
+    cues = hass.states.get(CUES)
+    assert cues.state == "2"
+    assert cues.attributes["cues"] == [
+        {"number": "1", "name": "Intro", "timecode": "00:00:05:00", "seconds": 5.0},
+        {"number": "2.1", "name": "Finale", "timecode": "00:00:20:00", "seconds": 20.0},
+    ]
+    assert cues.attributes["current_cue_name"] == "Intro"
+
+    # Start playing: the sensors tick without asking Pixera.
+    await hass.services.async_call(
+        MP_DOMAIN, "media_play", {ATTR_ENTITY_ID: ENTITY}, blocking=True
+    )
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(TIMECODE).state == "00:00:12:00"
+    assert float(hass.states.get(COUNTDOWN).state) == 8.0
+
+    # Past the last cue there is no countdown.
+    client = fake_pixera.instances[-1]
+    client.frames[100] = 1500
+    client.transport[100] = 2
+    await hass.services.async_call(
+        MP_DOMAIN, "media_pause", {ATTR_ENTITY_ID: ENTITY}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(COUNTDOWN).state == "unknown"
+    assert hass.states.get(CUES).attributes["current_cue_name"] == "Finale"
+
+
+def test_timecode_format() -> None:
+    from custom_components.pixera.coordinator import frames_to_timecode
+
+    assert frames_to_timecode(0, 50) == "00:00:00:00"
+    assert frames_to_timecode(49, 50) == "00:00:00:49"
+    assert frames_to_timecode(50 * 3661 + 7, 50) == "01:01:01:07"
+    assert frames_to_timecode(30, 29.97) == "00:00:01:00"

@@ -296,6 +296,10 @@ class PixeraClient:
             parts.pop()
         return ".".join(str(p) for p in parts)
 
+    async def get_cue_time(self, cue: int) -> float:
+        """Position of the cue in frames."""
+        return float(await self.call("Pixera.Timelines.Cue.getTime", handle=cue) or 0)
+
     async def get_fps(self, timeline: int) -> float:
         return float(await self.call("Pixera.Timelines.Timeline.getFps", handle=timeline))
 

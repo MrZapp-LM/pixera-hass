@@ -10,7 +10,7 @@ from .api import PixeraClient, PixeraError, PixeraMonitor
 from .const import CONF_MODE, DEFAULT_MODE
 from .coordinator import PixeraConfigEntry, PixeraCoordinator
 
-PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER]
+PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PixeraConfigEntry) -> bool:

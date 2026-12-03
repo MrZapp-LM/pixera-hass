@@ -26,11 +26,21 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def frames_to_timecode(frames: float, fps: float) -> str:
+    """Frames to HH:MM:SS:FF (non drop-frame)."""
+    base = max(1, round(fps)) if fps else 25
+    total = max(0, int(frames))
+    ff = total % base
+    seconds = total // base
+    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}:{ff:02d}"
+
+
 @dataclass
 class PixeraCue:
     handle: int
     name: str
     number: str
+    time: float = 0.0  # frames
 
 
 @dataclass
@@ -48,6 +58,27 @@ class PixeraTimeline:
         if not self.fps:
             return None
         return self.frames / self.fps
+
+    def frames_now(self) -> float:
+        """Current frame, extrapolated from the last reading while playing."""
+        if self.transport == 1 and self.fps and self.updated_at is not None:
+            elapsed = (dt_util.utcnow() - self.updated_at).total_seconds()
+            return self.frames + max(0.0, elapsed) * self.fps
+        return float(self.frames)
+
+    def timecode(self, frames: float | None = None) -> str:
+        return frames_to_timecode(self.frames_now() if frames is None else frames, self.fps)
+
+    def current_cue(self, frames: float | None = None) -> PixeraCue | None:
+        """Last cue at or before the playhead."""
+        now = self.frames_now() if frames is None else frames
+        passed = [cue for cue in self.cues if cue.time <= now]
+        return passed[-1] if passed else None
+
+    def next_cue(self, frames: float | None = None) -> PixeraCue | None:
+        """First cue after the playhead."""
+        now = self.frames_now() if frames is None else frames
+        return next((cue for cue in self.cues if cue.time > now), None)
 
 
 type PixeraConfigEntry = ConfigEntry[PixeraCoordinator]
@@ -98,9 +129,11 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
                     handle=cue,
                     name=await client.get_cue_name(cue),
                     number=await client.get_cue_number(cue),
+                    time=await client.get_cue_time(cue),
                 )
                 for cue in await client.get_cues(handle)
             ]
+            cues.sort(key=lambda cue: cue.time)
             timelines[name] = PixeraTimeline(
                 handle=handle,
                 name=name,

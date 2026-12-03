@@ -85,6 +85,8 @@ def _cue_label(cue: PixeraCue) -> str:
 class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEntity):
     """A Pixera timeline as a media player."""
 
+    _unrecorded_attributes = frozenset({"cues", "current_frame"})
+
     _attr_has_entity_name = True
     _attr_supported_features = (
         MediaPlayerEntityFeature.PLAY
@@ -166,7 +168,12 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
             "live_feedback": self.coordinator.push_connected,
             "current_frame": timeline.frames,
             "cues": [
-                {"number": cue.number, "name": cue.name} for cue in timeline.cues
+                {
+                    "number": cue.number,
+                    "name": cue.name,
+                    "timecode": timeline.timecode(cue.time),
+                }
+                for cue in timeline.cues
             ],
         }
 
