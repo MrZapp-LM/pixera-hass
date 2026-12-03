@@ -72,6 +72,9 @@ async def test_entity_and_transport(hass: HomeAssistant, fake_pixera) -> None:
         MP_DOMAIN, "media_seek", {ATTR_ENTITY_ID: ENTITY, ATTR_MEDIA_SEEK_POSITION: 3}, blocking=True
     )
     assert ("seek", 100, 150) in client.calls
+    # The timeline was stopped: seeking pauses it first.
+    assert ("transport", 100, 2) in client.calls
+    assert hass.states.get(ENTITY).state == MediaPlayerState.PAUSED
 
     await hass.services.async_call(MP_DOMAIN, "media_next_track", {ATTR_ENTITY_ID: ENTITY}, blocking=True)
     assert ("next", 100) in client.calls

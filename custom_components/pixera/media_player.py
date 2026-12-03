@@ -207,10 +207,15 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
         timeline = self._require_timeline()
         if not timeline.fps:
             raise HomeAssistantError("Timeline frame rate is unknown")
+        client = self.coordinator.client
+        if timeline.transport == TRANSPORT_STOP:
+            # Pixera ignores position changes on a stopped timeline.
+            try:
+                await client.set_transport_mode(timeline.handle, TRANSPORT_PAUSE)
+            except PixeraError as err:
+                raise HomeAssistantError(f"Pixera: {err}") from err
         await self._run(
-            self.coordinator.client.set_current_time(
-                timeline.handle, round(position * timeline.fps)
-            )
+            client.set_current_time(timeline.handle, round(position * timeline.fps))
         )
 
     async def async_select_source(self, source: str) -> None:
