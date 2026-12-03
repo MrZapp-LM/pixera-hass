@@ -1,0 +1,22 @@
+apply_cue:
+  target:
+    entity:
+      integration: pixera
+      domain: media_player
+  fields:
+    cue:
+      example: "Intro"
+      selector:
+        text:
+    cue_number:
+      example: "2.1"
+      selector:
+        text:
+    blend_duration:
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 600
+          step: 0.1
+          unit_of_measurement: s

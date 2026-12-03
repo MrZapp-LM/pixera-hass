@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Pixera",
+        "description": "Pixera > Settings > API must have a port of the chosen type.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "API port type"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the Pixera director.",
+          "port": "API port as set in Pixera (default 1400).",
+          "mode": "Must match the port type set in Pixera."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Pixera",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "API port type"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach Pixera. Check host, port and the API port type."
+    },
+    "abort": {
+      "already_configured": "This Pixera server is already configured.",
+      "reconfigure_successful": "Pixera was reconfigured."
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "tcp": "JSON/TCP",
+        "dl": "JSON/TCP (dl)"
+      }
+    }
+  },
+  "services": {
+    "apply_cue": {
+      "name": "Apply cue",
+      "description": "Jumps to and executes a cue on the timeline.",
+      "fields": {
+        "cue": {
+          "name": "Cue name",
+          "description": "Name of the cue. Use either this or the cue number."
+        },
+        "cue_number": {
+          "name": "Cue number",
+          "description": "Number of the cue, e.g. 2 or 2.1."
+        },
+        "blend_duration": {
+          "name": "Blend duration",
+          "description": "Optional blend time in seconds."
+        }
+      }
+    }
+  }
+}

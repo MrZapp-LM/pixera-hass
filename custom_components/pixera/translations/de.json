@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit Pixera verbinden",
+        "description": "In Pixera unter Einstellungen > API muss ein Port des gewählten Typs angelegt sein.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "API-Port-Typ"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Pixera-Directors.",
+          "port": "API-Port wie in Pixera eingestellt (Standard 1400).",
+          "mode": "Muss zum Port-Typ in Pixera passen."
+        }
+      },
+      "reconfigure": {
+        "title": "Pixera neu konfigurieren",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "API-Port-Typ"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Pixera nicht erreichbar. Host, Port und API-Port-Typ prüfen."
+    },
+    "abort": {
+      "already_configured": "Dieser Pixera-Server ist bereits eingerichtet.",
+      "reconfigure_successful": "Pixera wurde neu konfiguriert."
+    }
+  },
+  "selector": {
+    "mode": {
+      "options": {
+        "tcp": "JSON/TCP",
+        "dl": "JSON/TCP (dl)"
+      }
+    }
+  },
+  "services": {
+    "apply_cue": {
+      "name": "Cue ausführen",
+      "description": "Springt zu einer Cue auf der Timeline und führt sie aus.",
+      "fields": {
+        "cue": {
+          "name": "Cue-Name",
+          "description": "Name der Cue. Entweder diesen oder die Cue-Nummer angeben."
+        },
+        "cue_number": {
+          "name": "Cue-Nummer",
+          "description": "Nummer der Cue, z. B. 2 oder 2.1."
+        },
+        "blend_duration": {
+          "name": "Überblendzeit",
+          "description": "Optionale Überblendzeit in Sekunden."
+        }
+      }
+    }
+  }
+}

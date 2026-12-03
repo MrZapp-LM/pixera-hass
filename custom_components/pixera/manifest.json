@@ -1,0 +1,12 @@
+{
+  "domain": "pixera",
+  "name": "Pixera",
+  "codeowners": ["@MrZapp-LM"],
+  "config_flow": true,
+  "documentation": "https://github.com/MrZapp-LM/pixera-hass",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/MrZapp-LM/pixera-hass/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
