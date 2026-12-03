@@ -65,11 +65,11 @@
       "timecode": {
         "name": "{timeline} timecode"
       },
-      "countdown": {
-        "name": "{timeline} countdown to next cue"
-      },
       "cues": {
         "name": "{timeline} cues"
+      },
+      "next_cue": {
+        "name": "{timeline} next cue"
       }
     }
   }

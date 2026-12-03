@@ -149,26 +149,23 @@ async def test_live_feedback(hass: HomeAssistant, fake_pixera) -> None:
 
 
 TIMECODE = "sensor.pixera_192_168_10_11_timeline_1_timecode"
-COUNTDOWN = "sensor.pixera_192_168_10_11_timeline_1_countdown_to_next_cue"
+NEXT_CUE = "sensor.pixera_192_168_10_11_timeline_1_next_cue"
 CUES = "sensor.pixera_192_168_10_11_timeline_1_cues"
 
 
 async def test_sensors(hass: HomeAssistant, fake_pixera, freezer) -> None:
-    """Timecode, countdown and cue list; timecode runs while playing."""
+    """Timecode, next cue and cue list change only on real events."""
     from datetime import timedelta
 
+    from homeassistant.util import dt as dt_util
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
     await _setup(hass)
     # Paused at frame 500 = 10 s; cues at 5 s (Intro) and 20 s (Finale).
     assert hass.states.get(TIMECODE).state == "00:00:10:00"
-    assert hass.states.get(TIMECODE).attributes["frame"] == 500
-
-    countdown = hass.states.get(COUNTDOWN)
-    assert float(countdown.state) == 10.0
-    assert countdown.attributes["timecode"] == "00:00:10:00"
-    assert countdown.attributes["next_cue_name"] == "Finale"
-    assert countdown.attributes["next_cue_number"] == "2.1"
+    assert hass.states.get(TIMECODE).attributes["running"] is False
+    assert hass.states.get(NEXT_CUE).state == "unknown"  # not playing
+    assert hass.states.get(NEXT_CUE).attributes["next_cue_name"] == "Finale"
 
     cues = hass.states.get(CUES)
     assert cues.state == "2"
@@ -178,27 +175,50 @@ async def test_sensors(hass: HomeAssistant, fake_pixera, freezer) -> None:
     ]
     assert cues.attributes["current_cue_name"] == "Intro"
 
-    # Start playing: the sensors tick without asking Pixera.
+    # Play: next cue is 10 s ahead.
+    client = fake_pixera.instances[-1]
     await hass.services.async_call(
         MP_DOMAIN, "media_play", {ATTR_ENTITY_ID: ENTITY}, blocking=True
     )
     await hass.async_block_till_done()
-    freezer.tick(timedelta(seconds=2))
+    start = dt_util.utcnow()
+    next_at = dt_util.parse_datetime(hass.states.get(NEXT_CUE).state)
+    assert abs((next_at - start).total_seconds() - 10) < 0.5
+    assert hass.states.get(TIMECODE).attributes["running"] is True
+
+    # While playing, polls that match the extrapolation change nothing.
+    changes: list = []
+    hass.bus.async_listen("state_changed", changes.append)
+    for step in range(1, 4):  # 3 s of playback, poll each second
+        freezer.tick(timedelta(seconds=1))
+        client.frames[100] = 500 + 50 * step
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in changes] == []
+
+    # Reaching the cue updates current cue and next cue once.
+    freezer.tick(timedelta(seconds=7.2))
+    client.frames[100] = 1010
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(TIMECODE).state == "00:00:12:00"
-    assert float(hass.states.get(COUNTDOWN).state) == 8.0
+    assert hass.states.get(CUES).attributes["current_cue_name"] == "Finale"
+    assert hass.states.get(NEXT_CUE).state == "unknown"  # no cue after Finale
 
-    # Past the last cue there is no countdown.
-    client = fake_pixera.instances[-1]
-    client.frames[100] = 1500
-    client.transport[100] = 2
+    # A real jump does change the state.
+    client.frames[100] = 100
     await hass.services.async_call(
         MP_DOMAIN, "media_pause", {ATTR_ENTITY_ID: ENTITY}, blocking=True
     )
     await hass.async_block_till_done()
-    assert hass.states.get(COUNTDOWN).state == "unknown"
-    assert hass.states.get(CUES).attributes["current_cue_name"] == "Finale"
+    assert hass.states.get(TIMECODE).state == "00:00:02:00"
+
+
+async def test_card_registered(hass: HomeAssistant, fake_pixera) -> None:
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    await _setup(hass)
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert any(u.startswith("/pixera_static/pixera-timecode-card.js?v=") for u in urls)
 
 
 def test_timecode_format() -> None:
