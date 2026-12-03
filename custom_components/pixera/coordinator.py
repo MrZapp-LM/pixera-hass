@@ -111,6 +111,27 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
         self._structure: dict[str, PixeraTimeline] = {}
         self._structure_read = 0.0
 
+    @staticmethod
+    def apply_reading(timeline: PixeraTimeline, transport: int, frames: int) -> bool:
+        """Store a transport/position reading; return True if it changed anything.
+
+        While a timeline plays, the position is extrapolated from the last
+        reading. A reading within half a second of that estimate is dropped, so
+        a regular poll leaves the state (and its timestamp) untouched and Home
+        Assistant fires no state change for it.
+        """
+        if transport != timeline.transport or timeline.updated_at is None:
+            timeline.transport = transport
+            timeline.frames = frames
+            timeline.updated_at = dt_util.utcnow()
+            return True
+        tolerance = timeline.fps * 0.5 if transport == 1 and timeline.fps else 0
+        if abs(frames - timeline.frames_now()) > tolerance:
+            timeline.frames = frames
+            timeline.updated_at = dt_util.utcnow()
+            return True
+        return False
+
     def request_structure_refresh(self) -> None:
         """Make the next update re-read timelines and cues."""
         self._structure_read = 0.0
@@ -146,14 +167,21 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
         try:
             now = time.monotonic()
             if now - self._structure_read > STRUCTURE_INTERVAL_SECONDS:
-                self._structure = await self._read_structure()
+                structure = await self._read_structure()
+                # Keep the known playhead so a re-read does not look like a jump.
+                for name, timeline in structure.items():
+                    if (old := self._structure.get(name)) is not None:
+                        timeline.transport = old.transport
+                        timeline.frames = old.frames
+                        timeline.updated_at = old.updated_at
+                self._structure = structure
                 self._structure_read = now
             for timeline in self._structure.values():
-                timeline.transport = await self.client.get_transport_mode(
-                    timeline.handle
+                self.apply_reading(
+                    timeline,
+                    await self.client.get_transport_mode(timeline.handle),
+                    await self.client.get_current_time(timeline.handle),
                 )
-                timeline.frames = await self.client.get_current_time(timeline.handle)
-                timeline.updated_at = dt_util.utcnow()
         except PixeraError as err:
             # Handles may be stale after a project reload: re-read next time.
             self.request_structure_refresh()
@@ -240,9 +268,11 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
 
     async def _read_position(self, timeline: PixeraTimeline) -> None:
         try:
-            timeline.transport = await self.client.get_transport_mode(timeline.handle)
-            timeline.frames = await self.client.get_current_time(timeline.handle)
-            timeline.updated_at = dt_util.utcnow()
+            self.apply_reading(
+                timeline,
+                await self.client.get_transport_mode(timeline.handle),
+                await self.client.get_current_time(timeline.handle),
+            )
         except PixeraError as err:
             _LOGGER.debug("Could not read Pixera position: %s", err)
             return

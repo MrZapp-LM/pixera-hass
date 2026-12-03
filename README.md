@@ -15,40 +15,79 @@ Every Pixera timeline becomes a `media_player` entity:
 
 Extra attributes: `fps`, `current_frame`, `cues`, `live_feedback`.
 
+## Timecode card
+
+The integration brings a dashboard card; no resource needs to be added by hand. In the dashboard editor pick **Pixera timecode**, or:
+
+```yaml
+type: custom:pixera-timecode-card
+entity: media_player.pixera_192_168_10_11_timeline_1
+name: Show            # optional
+show_cues: true       # optional: list of all cues, tap one to jump there
+show_controls: true   # optional: play / pause / stop
+```
+
+The card shows the running timecode (`HH:MM:SS:FF`), the next cue and the countdown to it. It counts in the browser, extrapolated from the media player's position, at up to 25 updates per second; Home Assistant sees no state change while a timeline plays. Tapping a cue calls `pixera.apply_cue` with its number.
+
+## Show start button
+
+A plain button card that jumps to a cue and starts the timeline. Put the two steps in a script:
+
+```yaml
+# scripts.yaml
+show_start:
+  alias: Show start
+  icon: mdi:play-circle
+  sequence:
+    - action: pixera.apply_cue
+      target:
+        entity_id: media_player.pixera_192_168_10_11_timeline_1
+      data:
+        cue_number: "1"
+    - action: media_player.media_play
+      target:
+        entity_id: media_player.pixera_192_168_10_11_timeline_1
+```
+
+```yaml
+# dashboard card
+type: button
+entity: script.show_start
+name: Show start
+tap_action:
+  action: perform-action
+  perform_action: script.show_start
+  confirmation:
+    text: Start the show?
+```
+
+If the cue itself is set to *Play* in Pixera, the second step is not needed.
+
 ## Sensors per timeline
 
 | Sensor | State | Attributes |
 |---|---|---|
-| `<timeline> timecode` | `HH:MM:SS:FF` | `frame`, `seconds`, `fps` |
-| `<timeline> countdown to next cue` | seconds until the next cue (duration) | `timecode` (countdown as `HH:MM:SS:FF`), `next_cue_name`, `next_cue_number`, `next_cue_timecode` |
+| `<timeline> timecode` | `HH:MM:SS:FF` at the last start, stop, pause or jump | `frame`, `seconds`, `fps`, `running` |
+| `<timeline> next cue` | when the playing timeline reaches its next cue (timestamp); unknown while paused or after the last cue | `next_cue_name`, `next_cue_number`, `next_cue_timecode` |
 | `<timeline> cues` | number of cues | `cues` (list with `number`, `name`, `timecode`, `seconds`), `current_cue_name`, `current_cue_number` |
 
-While a timeline plays, timecode and countdown update every second, extrapolated in Home Assistant (no extra traffic to Pixera). The countdown counts to the next cue after the playhead by cue time; it is empty after the last cue.
+These sensors do not count while a timeline plays: they change only on real events (start, stop, pause, jumps, reaching a cue). For a running display use the card above.
 
-Example automation trigger, 10 seconds before the next cue:
+Example automation, 10 seconds before the next cue:
 
 ```yaml
 triggers:
-  - trigger: numeric_state
-    entity_id: sensor.pixera_192_168_10_11_timeline_1_countdown_to_next_cue
-    below: 10
-```
-
-The timecode and countdown sensors change every second while playing. To keep that out of the history database:
-
-```yaml
-recorder:
-  exclude:
-    entity_globs:
-      - sensor.pixera_*_timecode
-      - sensor.pixera_*_countdown_to_next_cue
+  - trigger: time
+    at:
+      entity_id: sensor.pixera_192_168_10_11_timeline_1_next_cue
+      offset: "-00:00:10"
 ```
 
 ## Live feedback
 
 The integration opens a second connection to Pixera and subscribes to its monitoring events. Play, pause, stop and manual jumps show up in Home Assistant immediately, also when they are triggered in Pixera itself or by another controller. The per-frame position events are unsubscribed; Home Assistant extrapolates the position while a timeline plays.
 
-While live feedback is connected, Pixera is polled only every 10 seconds as a safety net. If the connection drops, the integration falls back to polling every second and reconnects every 5 seconds. The `live_feedback` attribute shows which mode is active.
+While live feedback is connected, Pixera is polled only every 10 seconds as a safety net. A poll that matches the expected position (within half a second) changes nothing, so a playing timeline causes no state changes in Home Assistant. If the connection drops, the integration falls back to polling every second and reconnects every 5 seconds. The `live_feedback` attribute shows which mode is active.
 
 ## Installation (HACS)
 

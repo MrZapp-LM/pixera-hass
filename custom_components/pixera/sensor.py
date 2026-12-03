@@ -1,8 +1,13 @@
-"""Sensors per Pixera timeline: timecode, countdown to next cue, cue list."""
+"""Sensors per Pixera timeline: timecode, next cue, cue list.
+
+None of them ticks while a timeline plays: their state changes only on real
+events (play, pause, stop, jumps, reaching a cue), so they produce no
+state_changed traffic. For a running display use the Pixera timecode card.
+"""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -10,18 +15,24 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTime
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, TRANSPORT_PLAY
-from .coordinator import PixeraConfigEntry, PixeraCoordinator, PixeraTimeline
+from .coordinator import PixeraConfigEntry, PixeraCoordinator, PixeraCue, PixeraTimeline
 
-# While a timeline plays, timecode and countdown are re-rendered this often.
-TICK = timedelta(seconds=1)
+
+def next_cue_time(timeline: PixeraTimeline) -> tuple[PixeraCue, datetime] | None:
+    """The next cue and when a playing timeline reaches it."""
+    if timeline.transport != TRANSPORT_PLAY or not timeline.fps or timeline.updated_at is None:
+        return None
+    cue = timeline.next_cue()
+    if cue is None:
+        return None
+    return cue, timeline.updated_at + timedelta(seconds=(cue.time - timeline.frames) / timeline.fps)
 
 
 async def async_setup_entry(
@@ -42,7 +53,7 @@ async def async_setup_entry(
         for name in new:
             entities += [
                 PixeraTimecodeSensor(coordinator, name),
-                PixeraCountdownSensor(coordinator, name),
+                PixeraNextCueSensor(coordinator, name),
                 PixeraCuesSensor(coordinator, name),
             ]
         async_add_entities(entities)
@@ -56,7 +67,8 @@ class PixeraTimelineSensor(CoordinatorEntity[PixeraCoordinator], SensorEntity):
 
     _attr_has_entity_name = True
     key: str
-    ticking = False
+    follows_cues = False
+    _unsub_cue: CALLBACK_TYPE | None = None
 
     def __init__(self, coordinator: PixeraCoordinator, timeline_name: str) -> None:
         super().__init__(coordinator)
@@ -77,79 +89,91 @@ class PixeraTimelineSensor(CoordinatorEntity[PixeraCoordinator], SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if self.ticking:
-            self.async_on_remove(
-                async_track_time_interval(self.hass, self._tick, TICK)
+        self.async_on_remove(self._cancel_cue_timer)
+
+    @callback
+    def _cancel_cue_timer(self) -> None:
+        if self._unsub_cue is not None:
+            self._unsub_cue()
+            self._unsub_cue = None
+
+    @callback
+    def async_write_ha_state(self) -> None:
+        super().async_write_ha_state()
+        # Re-render once when the playhead passes the next cue.
+        if not self.follows_cues or self.hass is None:
+            return
+        self._cancel_cue_timer()
+        timeline = self.timeline
+        upcoming = next_cue_time(timeline) if timeline else None
+        if upcoming is not None:
+            self._unsub_cue = async_track_point_in_utc_time(
+                self.hass, self._cue_reached, upcoming[1] + timedelta(milliseconds=50)
             )
 
     @callback
-    def _tick(self, _now) -> None:
-        timeline = self.timeline
-        if timeline is not None and timeline.transport == TRANSPORT_PLAY:
-            self.async_write_ha_state()
+    def _cue_reached(self, _now) -> None:
+        self._unsub_cue = None
+        self.async_write_ha_state()
 
 
 class PixeraTimecodeSensor(PixeraTimelineSensor):
-    """Current position as HH:MM:SS:FF."""
+    """Timecode (HH:MM:SS:FF) at the last start, stop, pause or jump.
+
+    It does not count while the timeline plays; `running` tells whether it
+    is moving on from this value.
+    """
 
     key = "timecode"
-    ticking = True
     _attr_icon = "mdi:timer-outline"
 
     @property
     def native_value(self) -> str | None:
         timeline = self.timeline
-        return timeline.timecode() if timeline else None
+        return timeline.timecode(timeline.frames) if timeline else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         timeline = self.timeline
         if timeline is None:
             return None
-        frames = timeline.frames_now()
         return {
-            "frame": int(frames),
-            "seconds": round(frames / timeline.fps, 2) if timeline.fps else None,
+            "frame": timeline.frames,
+            "seconds": round(timeline.frames / timeline.fps, 2) if timeline.fps else None,
             "fps": timeline.fps,
+            "running": timeline.transport == TRANSPORT_PLAY,
         }
 
 
-class PixeraCountdownSensor(PixeraTimelineSensor):
-    """Seconds until the next cue on the timeline."""
+class PixeraNextCueSensor(PixeraTimelineSensor):
+    """When the playing timeline reaches its next cue (timestamp).
 
-    key = "countdown"
-    ticking = True
-    _attr_device_class = SensorDeviceClass.DURATION
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
-    _attr_suggested_display_precision = 0
+    Constant while the timeline plays, so usable as an automation trigger
+    (`trigger: time` with an offset) without updating every second.
+    Unknown while paused or stopped, or after the last cue.
+    """
+
+    key = "next_cue"
+    follows_cues = True
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:timer-sand"
 
     @property
-    def native_value(self) -> float | None:
+    def native_value(self) -> datetime | None:
         timeline = self.timeline
-        if timeline is None or not timeline.fps:
-            return None
-        frames = timeline.frames_now()
-        cue = timeline.next_cue(frames)
-        if cue is None:
-            return None
-        return round((cue.time - frames) / timeline.fps, 2)
+        upcoming = next_cue_time(timeline) if timeline else None
+        return upcoming[1] if upcoming else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         timeline = self.timeline
         if timeline is None:
             return None
-        frames = timeline.frames_now()
-        cue = timeline.next_cue(frames)
-        if cue is None:
-            return {"timecode": None, "next_cue_name": None, "next_cue_number": None}
+        cue = timeline.next_cue()
         return {
-            "timecode": timeline.timecode(cue.time - frames),
-            "next_cue_name": cue.name,
-            "next_cue_number": cue.number,
-            "next_cue_timecode": timeline.timecode(cue.time),
+            "next_cue_name": cue.name if cue else None,
+            "next_cue_number": cue.number if cue else None,
+            "next_cue_timecode": timeline.timecode(cue.time) if cue else None,
         }
 
 
@@ -157,6 +181,7 @@ class PixeraCuesSensor(PixeraTimelineSensor):
     """Number of cues; the list is in the attributes."""
 
     key = "cues"
+    follows_cues = True
     _attr_icon = "mdi:format-list-numbered"
     _unrecorded_attributes = frozenset({"cues"})
     _attr_state_class = SensorStateClass.MEASUREMENT

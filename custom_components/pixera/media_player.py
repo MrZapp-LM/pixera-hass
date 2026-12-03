@@ -172,6 +172,7 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
                     "number": cue.number,
                     "name": cue.name,
                     "timecode": timeline.timecode(cue.time),
+                    "seconds": round(cue.time / timeline.fps, 3) if timeline.fps else None,
                 }
                 for cue in timeline.cues
             ],
