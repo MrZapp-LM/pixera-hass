@@ -31,37 +31,23 @@ The card shows the running timecode (`HH:MM:SS:FF`), the next cue and the countd
 
 ## Show start button
 
-A plain button card that jumps to a cue and starts the timeline. Put the two steps in a script:
+A plain button card that jumps to cue 1 and starts the timeline, with a confirmation:
 
 ```yaml
-# scripts.yaml
-show_start:
-  alias: Show start
-  icon: mdi:play-circle
-  sequence:
-    - action: pixera.apply_cue
-      target:
-        entity_id: media_player.pixera_192_168_10_11_timeline_1
-      data:
-        cue_number: "1"
-    - action: media_player.media_play
-      target:
-        entity_id: media_player.pixera_192_168_10_11_timeline_1
-```
-
-```yaml
-# dashboard card
 type: button
-entity: script.show_start
 name: Show start
+icon: mdi:play-circle
 tap_action:
   action: perform-action
-  perform_action: script.show_start
+  perform_action: pixera.apply_cue
+  target:
+    entity_id: media_player.pixera_192_168_10_11_timeline_1
+  data:
+    cue_number: "1"
+    play: true
   confirmation:
     text: Start the show?
 ```
-
-If the cue itself is set to *Play* in Pixera, the second step is not needed.
 
 ## Sensors per timeline
 
