@@ -59,5 +59,18 @@
         }
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "timecode": {
+        "name": "{timeline} timecode"
+      },
+      "countdown": {
+        "name": "{timeline} countdown to next cue"
+      },
+      "cues": {
+        "name": "{timeline} cues"
+      }
+    }
   }
 }

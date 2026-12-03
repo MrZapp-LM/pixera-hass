@@ -15,6 +15,35 @@ Every Pixera timeline becomes a `media_player` entity:
 
 Extra attributes: `fps`, `current_frame`, `cues`, `live_feedback`.
 
+## Sensors per timeline
+
+| Sensor | State | Attributes |
+|---|---|---|
+| `<timeline> timecode` | `HH:MM:SS:FF` | `frame`, `seconds`, `fps` |
+| `<timeline> countdown to next cue` | seconds until the next cue (duration) | `timecode` (countdown as `HH:MM:SS:FF`), `next_cue_name`, `next_cue_number`, `next_cue_timecode` |
+| `<timeline> cues` | number of cues | `cues` (list with `number`, `name`, `timecode`, `seconds`), `current_cue_name`, `current_cue_number` |
+
+While a timeline plays, timecode and countdown update every second, extrapolated in Home Assistant (no extra traffic to Pixera). The countdown counts to the next cue after the playhead by cue time; it is empty after the last cue.
+
+Example automation trigger, 10 seconds before the next cue:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.pixera_192_168_10_11_timeline_1_countdown_to_next_cue
+    below: 10
+```
+
+The timecode and countdown sensors change every second while playing. To keep that out of the history database:
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.pixera_*_timecode
+      - sensor.pixera_*_countdown_to_next_cue
+```
+
 ## Live feedback
 
 The integration opens a second connection to Pixera and subscribes to its monitoring events. Play, pause, stop and manual jumps show up in Home Assistant immediately, also when they are triggered in Pixera itself or by another controller. The per-frame position events are unsubscribed; Home Assistant extrapolates the position while a timeline plays.
