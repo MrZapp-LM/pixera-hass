@@ -188,6 +188,23 @@ class PixeraCoordinator(DataUpdateCoordinator[dict[str, PixeraTimeline]]):
             raise UpdateFailed(str(err)) from err
         return dict(self._structure)
 
+    async def async_apply_cue(
+        self,
+        timeline: PixeraTimeline,
+        cue: PixeraCue | None = None,
+        cue_name: str | None = None,
+        blend_duration: float | None = None,
+        play: bool = False,
+    ) -> None:
+        """Apply a cue (by object or name), optionally start playback, refresh."""
+        if cue is not None:
+            await self.client.apply_cue(cue.handle, blend_duration)
+        else:
+            await self.client.apply_cue_by_name(timeline.handle, cue_name, blend_duration)
+        if play:
+            await self.client.set_transport_mode(timeline.handle, 1)
+        await self.async_refresh()
+
     # ----- live feedback ----------------------------------------------------
 
     def start_monitor(self) -> None:

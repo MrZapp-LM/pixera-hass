@@ -6,7 +6,13 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -15,7 +21,15 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import PixeraClient, PixeraError
-from .const import CONF_MODE, DEFAULT_MODE, DEFAULT_PORT, DOMAIN, MODE_DL, MODE_TCP
+from .const import (
+    CONF_BUTTON_PLAY,
+    CONF_MODE,
+    DEFAULT_MODE,
+    DEFAULT_PORT,
+    DOMAIN,
+    MODE_DL,
+    MODE_TCP,
+)
 
 
 def _schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -48,6 +62,11 @@ class PixeraConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Pixera."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return PixeraOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -91,4 +110,25 @@ class PixeraConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=_schema(user_input or dict(entry.data)),
             errors=errors,
+        )
+
+
+class PixeraOptionsFlow(OptionsFlow):
+    """Options: whether cue buttons also start playback."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_BUTTON_PLAY,
+                        default=self.config_entry.options.get(CONF_BUTTON_PLAY, False),
+                    ): bool,
+                }
+            ),
         )

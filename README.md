@@ -31,37 +31,23 @@ The card shows the running timecode (`HH:MM:SS:FF`), the next cue and the countd
 
 ## Show start button
 
-A plain button card that jumps to a cue and starts the timeline. Put the two steps in a script:
+A plain button card that jumps to cue 1 and starts the timeline, with a confirmation:
 
 ```yaml
-# scripts.yaml
-show_start:
-  alias: Show start
-  icon: mdi:play-circle
-  sequence:
-    - action: pixera.apply_cue
-      target:
-        entity_id: media_player.pixera_192_168_10_11_timeline_1
-      data:
-        cue_number: "1"
-    - action: media_player.media_play
-      target:
-        entity_id: media_player.pixera_192_168_10_11_timeline_1
-```
-
-```yaml
-# dashboard card
 type: button
-entity: script.show_start
 name: Show start
+icon: mdi:play-circle
 tap_action:
   action: perform-action
-  perform_action: script.show_start
+  perform_action: pixera.apply_cue
+  target:
+    entity_id: media_player.pixera_192_168_10_11_timeline_1
+  data:
+    cue_number: "1"
+    play: true
   confirmation:
     text: Start the show?
 ```
-
-If the cue itself is set to *Play* in Pixera, the second step is not needed.
 
 ## Sensors per timeline
 
@@ -101,9 +87,22 @@ Manual install: copy `custom_components/pixera` into `/config/custom_components/
 
 In Pixera under **Settings → API**, there must be an API port of type **JSON/TCP** (default port 1400) or **JSON/TCP (dl)**. Choose the same type in the integration's setup dialog.
 
+## Cue buttons
+
+Every cue gets a button entity, e.g. `button.pixera_192_168_10_11_timeline_1_cue_1`. Pressing it applies (jumps to) the cue. New cues get a button automatically; a button whose cue was deleted becomes unavailable. Attributes: `timeline`, `cue_number`, `cue_name`, `timecode`.
+
+Whether a button also starts playback is set under **Settings → Devices & services → Pixera → Configure → Cue buttons start playback** (default off: the cue's own setting in Pixera decides).
+
+```yaml
+type: button
+entity: button.pixera_192_168_10_11_timeline_1_cue_1
+tap_action:
+  action: toggle
+```
+
 ## Action: `pixera.apply_cue`
 
-Jumps to and executes a cue, by name or by number.
+Jumps to and executes a cue, by name or by number. With `play: true` the timeline is set to play afterwards.
 
 ```yaml
 action: pixera.apply_cue
@@ -112,6 +111,7 @@ target:
 data:
   cue: "Intro"          # or: cue_number: "2.1"
   blend_duration: 2     # optional, seconds
+  play: true            # optional, start playback after the cue
 ```
 
 ## Dashboard example

@@ -183,7 +183,8 @@ async def test_sensors(hass: HomeAssistant, fake_pixera, freezer) -> None:
     await hass.async_block_till_done()
     start = dt_util.utcnow()
     next_at = dt_util.parse_datetime(hass.states.get(NEXT_CUE).state)
-    assert abs((next_at - start).total_seconds() - 10) < 0.5
+    # Timestamp sensor states are whole seconds.
+    assert abs((next_at - start).total_seconds() - 10) < 1.0
     assert hass.states.get(TIMECODE).attributes["running"] is True
 
     # While playing, polls that match the extrapolation change nothing.
@@ -228,3 +229,45 @@ def test_timecode_format() -> None:
     assert frames_to_timecode(49, 50) == "00:00:00:49"
     assert frames_to_timecode(50 * 3661 + 7, 50) == "01:01:01:07"
     assert frames_to_timecode(30, 29.97) == "00:00:01:00"
+
+
+async def test_cue_buttons(hass: HomeAssistant, fake_pixera) -> None:
+    """One button per cue; the play option decides whether it starts playback."""
+    entry = await _setup(hass)
+    client = fake_pixera.instances[-1]
+    buttons = sorted(hass.states.async_entity_ids("button"))
+    assert buttons == [
+        "button.pixera_192_168_10_11_timeline_1_cue_1_intro",
+        "button.pixera_192_168_10_11_timeline_1_cue_2_1_finale",
+    ], buttons
+    finale = "button.pixera_192_168_10_11_timeline_1_cue_2_1_finale"
+    assert hass.states.get(finale).attributes["cue_number"] == "2.1"
+    assert hass.states.get(finale).attributes["timecode"] == "00:00:20:00"
+
+    # Default: only apply the cue.
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: finale}, blocking=True)
+    assert client.calls[-1] == ("apply", 202, None)
+
+    # Option on: apply, then play.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"cue_buttons_play": True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    client = fake_pixera.instances[-1]  # options change reloads the entry
+    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: finale}, blocking=True)
+    assert client.calls[-2:] == [("apply", 202, None), ("transport", 100, 1)]
+
+
+async def test_apply_cue_play_option(hass: HomeAssistant, fake_pixera) -> None:
+    await _setup(hass)
+    client = fake_pixera.instances[-1]
+    await hass.services.async_call(
+        DOMAIN, "apply_cue", {ATTR_ENTITY_ID: ENTITY, "cue_number": "1", "play": True}, blocking=True
+    )
+    assert client.calls[-2:] == [("apply", 201, None), ("transport", 100, 1)]
+    await hass.services.async_call(
+        DOMAIN, "apply_cue", {ATTR_ENTITY_ID: ENTITY, "cue": "Intro"}, blocking=True
+    )
+    assert client.calls[-1] == ("apply_name", 100, "Intro", None)

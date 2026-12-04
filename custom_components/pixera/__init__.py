@@ -17,7 +17,7 @@ from .api import PixeraClient, PixeraError, PixeraMonitor
 from .const import CONF_MODE, DEFAULT_MODE, DOMAIN
 from .coordinator import PixeraConfigEntry, PixeraCoordinator
 
-PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.MEDIA_PLAYER, Platform.SENSOR]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

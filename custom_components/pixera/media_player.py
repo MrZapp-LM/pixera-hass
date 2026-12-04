@@ -23,6 +23,7 @@ from .const import (
     ATTR_BLEND_DURATION,
     ATTR_CUE,
     ATTR_CUE_NUMBER,
+    ATTR_PLAY,
     DOMAIN,
     SERVICE_APPLY_CUE,
     TRANSPORT_PAUSE,
@@ -63,6 +64,7 @@ async def async_setup_entry(
             vol.Exclusive(ATTR_CUE, "cue"): cv.string,
             vol.Exclusive(ATTR_CUE_NUMBER, "cue"): cv.string,
             vol.Optional(ATTR_BLEND_DURATION): vol.Coerce(float),
+            vol.Optional(ATTR_PLAY, default=False): cv.boolean,
         },
         "async_apply_cue",
     )
@@ -232,7 +234,7 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
         for cue in timeline.cues:
             if _cue_label(cue) == source:
                 await self._run(self.coordinator.client.apply_cue(cue.handle))
-                return
+                return  # source select only applies the cue
         raise ServiceValidationError(f"Unknown cue '{source}'")
 
     async def async_apply_cue(
@@ -240,11 +242,13 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
         cue: str | None = None,
         cue_number: str | None = None,
         blend_duration: float | None = None,
+        play: bool = False,
     ) -> None:
         """Handle the pixera.apply_cue action."""
         timeline = self._require_timeline()
         if cue is None and cue_number is None:
             raise ServiceValidationError("Give either cue or cue_number")
+        match = None
         if cue_number is not None:
             wanted = _normalize_number(cue_number)
             match = next((c for c in timeline.cues if c.number == wanted), None)
@@ -252,10 +256,9 @@ class PixeraTimelinePlayer(CoordinatorEntity[PixeraCoordinator], MediaPlayerEnti
                 raise ServiceValidationError(
                     f"Timeline '{self._timeline_name}' has no cue number {wanted}"
                 )
-            await self._run(self.coordinator.client.apply_cue(match.handle, blend_duration))
-            return
-        await self._run(
-            self.coordinator.client.apply_cue_by_name(
-                timeline.handle, cue, blend_duration
+        try:
+            await self.coordinator.async_apply_cue(
+                timeline, match, cue, blend_duration, play
             )
-        )
+        except PixeraError as err:
+            raise HomeAssistantError(f"Pixera: {err}") from err
